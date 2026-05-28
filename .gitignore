@@ -1,0 +1,17 @@
+# OS / IDE
+.DS_Store
+__MACOSX
+Thumbs.db
+.idea/
+.vscode/
+.cursor/
+
+# Claude Code local config
+.claude/
+
+# Frontend build artifacts and dependencies
+frontend/node_modules/
+frontend/dist/
+frontend/.env
+
+# Backend generated files are covered by backend/.gitignore
