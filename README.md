@@ -2,31 +2,6 @@
 
 A full-stack application for reviewing a queue of submitted items. Reviewers can browse, filter, search, and sort pending submissions, then approve or reject each item with an optional note. A moderation heuristic automatically scores each item on submission.
 
----
-
-## Moderation Heuristic
-
-Every item is automatically analyzed on submission by `ModerationHeuristicService`. It runs synchronously and stores three fields with each item:
-
-| Field              | Description                                             |
-|--------------------|---------------------------------------------------------|
-| `risk_score`       | Integer 0–100. Accumulates across all rules.            |
-| `flags`            | Array of string tags identifying which rules fired.     |
-| `suggested_action` | `approve`, `review`, or `reject` based on score.        |
-
-**Rules (each is a separate private method):**
-- `suspicious_keyword` — detects words like spam, fraud, phishing, scam, urgent (+20 per keyword, max +40)
-- `low_information` — content under 20 characters (+15)
-- `multiple_links` — two or more URLs in the content (+25)
-- `aggressive_formatting` — all-caps title (+10)
-
-**Score thresholds:** ≥ 70 → suggest reject · ≥ 40 → suggest review · < 40 → suggest approve
-
-The results are shown to the reviewer in the item detail modal. The reviewer always makes the final decision — the heuristic is advisory only.
-
-**Designed for the follow-up interview:** each rule is a separate method registered in a `rules()` array, so adding or modifying a rule is a one-method change with no impact on the rest of the service.
-
----
 
 ## How to Run
 
