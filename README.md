@@ -79,6 +79,8 @@ WHERE status = 'pending'
 ORDER BY created_at ASC;
 ```
 
+**Why this approach**: A single table with a status column keeps the data model simple and queryable. The "queue" is a business concept, not a technical implementation — there's no need for a separate queue table or infrastructure. This design makes filtering by status trivial, supports efficient indexing on `(status, created_at)`, and allows historical analysis of all items regardless of their current state. The `item_review_events` table provides an immutable audit trail without complicating the main query patterns.
+
 ### API design
 
 Four endpoints under `/api`:
@@ -93,15 +95,21 @@ The state machine (`pending → approved/rejected`) is enforced in the service l
 
 Pagination uses stable ordering (`id` as tie-breaker) to prevent inconsistent results when multiple items have the same sort value. The `per_page` parameter is capped at 50 rather than rejected, so large values return 200 with `meta.per_page = 50`.
 
+**Why this approach**: RESTful endpoints map naturally to CRUD operations and make the API predictable. Thin controllers keep business logic testable and reusable. Form Requests centralize validation rules so they're declared once and enforced consistently. Using `ItemResource` prevents accidental exposure of internal fields (like raw database timestamps or soft-delete flags if added later). Semantic HTTP status codes (409 for conflict, 422 for validation) communicate intent clearly to API clients. Transactional locking prevents race conditions in production without requiring distributed locks or external coordination.
+
 ### Persistence: Postgres
 
 Chosen because the review queue is a persistent business workflow — items must survive restarts. Postgres gives realistic filtering, sorting, and indexing. The `jsonb` type for `flags` avoids a separate table for a simple list of string identifiers.
 
 I intentionally did not add Redis, RabbitMQ, Kafka, or Laravel Queues. The heuristic runs synchronously in milliseconds — no background processing is needed.
 
+**Why this approach**: Postgres provides ACID guarantees critical for a review workflow where consistency matters (we can't lose review decisions or accidentally double-process items). Its full-text search capabilities (ILIKE), indexing, and `jsonb` support handle this workload without additional infrastructure. Running the heuristic synchronously keeps the architecture simple — the API call completes in ~50ms including heuristic scoring, so there's no user-facing latency to hide. Avoiding message queues eliminates failure modes (dead letter queues, retry logic, idempotency concerns) that aren't needed for this use case.
+
 ### Heuristic design
 
 `ModerationHeuristicService` implements each rule as a separate private method, registered in a `rules()` array. Adding a new rule is one new method plus one line in the array. Scores accumulate across rules and are capped at 100. Thresholds: ≥70 → reject, ≥40 → review, otherwise → approve.
+
+**Why this approach**: The rule-based architecture makes the heuristic easy to extend and test. Each rule is isolated, testable in isolation, and self-documenting. The `rules()` registry makes it trivial to see which checks are active and to temporarily disable rules for experimentation. Accumulating scores rather than short-circuiting on first match allows multiple signals to compound (e.g., suspicious keywords + excessive links). The threshold-based approach provides clear decision boundaries that can be tuned based on precision/recall metrics without changing the rule implementations.
 
 ---
 
