@@ -49,35 +49,49 @@ cd backend
 php artisan test
 ```
 
----
-
 ## Key Decisions
 
-### Data model
+### Data Model
 
-Single `items` table with a `status` column (`pending`, `approved`, `rejected`). The queue is modeled as rows where `status = pending`, ordered by `created_at`. This is intentionally simple — the "queue" is a business concept, not a technical one.
+The application uses two domain tables:
+
+1. `items` — the main review queue table
+2. `item_review_events` — a minimal audit trail for review decisions
+
+Laravel also creates its internal `migrations` table, but that is framework metadata and not part of the application domain.
+
+#### `items`
+
+The `items` table stores every submitted item and its current review state.
+
+The queue is modeled using the `status` column:
+
+- `pending` — item is waiting in the active review queue
+- `approved` — item was reviewed and approved
+- `rejected` — item was reviewed and rejected
+
+The active queue is therefore represented by:
 
 ```sql
-SELECT * FROM items WHERE status = 'pending' ORDER BY created_at ASC
+SELECT *
+FROM items
+WHERE status = 'pending'
+ORDER BY created_at ASC;
 ```
-
-Key columns: `risk_score` (integer 0–100), `flags` (jsonb array), `suggested_action` (string), `reviewer_note`, `reviewed_at`.
-
-Indexes on `(status, created_at)` and `(risk_score)` cover the primary query patterns.
-
-I used string columns for `status` and `suggested_action` instead of Postgres native enums — adding a new value requires only a code change, not a schema migration.
 
 ### API design
 
 Four endpoints under `/api`:
 - `POST /api/items` — submit an item, runs heuristic synchronously, returns 201
-- `GET /api/items` — list with status filter, search, sort, direction, pagination
+- `GET /api/items` — list with status filter, search (Postgres ILIKE), sort, direction, pagination
 - `GET /api/items/{id}` — fetch single item
-- `POST /api/items/{id}/review` — approve or reject; returns 422 if already reviewed
+- `POST /api/items/{id}/review` — approve or reject; returns **409** if already reviewed (changed from 422 to use semantic HTTP status)
 
 Thin controllers delegate all logic to `ItemService`. Input validation lives in Form Request classes. Responses go through `ItemResource` to avoid accidentally leaking columns.
 
-The state machine (`pending → approved/rejected`) is enforced in the service layer, not just the frontend.
+The state machine (`pending → approved/rejected`) is enforced in the service layer with **transactional locking** to prevent race conditions. All API errors use a consistent JSON format with named error codes (`ApiException` class), and structured logging captures all review actions.
+
+Pagination uses stable ordering (`id` as tie-breaker) to prevent inconsistent results when multiple items have the same sort value. The `per_page` parameter is capped at 50 rather than rejected, so large values return 200 with `meta.per_page = 50`.
 
 ### Persistence: Postgres
 
@@ -105,20 +119,23 @@ I intentionally did not add Redis, RabbitMQ, Kafka, or Laravel Queues. The heuri
 
 ### Optimized for
 - Working end-to-end flow with minimal moving parts
-- Code that is easy to explain, walk through, and modify in an interview
-- Clear state transitions enforced at the backend level
+- Code that is easy to explain, walk through, and modify
+- Clear state transitions enforced at the backend level with pessimistic locking
 - Explicit, readable code over clever abstractions
+- **Production-ready reliability** (transactional locking, audit trail, DB constraints, structured logging)
+- **Maintainability** (enums, consistent error handling, comprehensive tests)
 
 ### Intentionally not built
-- Authentication and authorization (out of scope)
-- Item locking — two reviewers could act on the same item simultaneously (production concern)
-- Audit log / history of review actions
-- Real-time updates (WebSockets/SSE)
-- Bulk review actions
-- Rate limiting
-- Docker / CI/CD
-- Full accessibility audit
-- Frontend tests
+- Authentication and authorization (out of scope for this assignment)
+- Real-time updates (WebSockets/SSE) — polling would work for this use case
+- Bulk review actions — individual reviews with audit trail are more important
+- Rate limiting — would add in production based on usage patterns
+- Docker / CI/CD — local setup works reliably
+- Full accessibility audit — would prioritize in production
+- Frontend tests — backend tests provide the most value at this stage
+- Soft deletes or item versioning — not required for the review workflow
+
+**Note**: The second iteration addressed the production concerns (locking, audit trail) that were deliberately omitted in the first submission.
 
 ---
 
@@ -126,20 +143,30 @@ I intentionally did not add Redis, RabbitMQ, Kafka, or Laravel Queues. The heuri
 
 ### What was tested and why
 
-**Feature tests (`tests/Feature/ItemTest.php`)** — 8 tests:
+**Feature tests (`tests/Feature/ItemTest.php`)** — 14 tests:
 - Create item stores it as `pending` — verifies the happy path end-to-end
 - Create item runs heuristic and stores results — verifies the service is wired correctly
-- Status filter returns only matching items — verifies the main query filter
-- Search filters by title and content — verifies both columns are searched
-- Review saves note, `reviewed_at`, and changes status — verifies the full review persists correctly
-- Already-reviewed item returns 422 — verifies state machine enforcement
-- Invalid action returns 422 — verifies request validation
+- Listing items supports status filter — verifies the main query filter works
+- Listing items supports search — verifies both title and content are searched
+- Reviewing saves note, `reviewed_at`, and changes status — verifies the full review persists correctly
+- Reviewing an already-reviewed item returns 409 — verifies state machine enforcement with semantic HTTP status
+- Reviewing with invalid action returns 422 — verifies request validation
 - Pagination metadata is returned — verifies the stretch goal works
+- per_page is capped at 50 — verifies large per_page values are capped instead of rejected
+- Invalid sort falls back safely — verifies invalid sort parameters don't cause SQL errors
+- Reviewing creates audit trail event — verifies `item_review_events` record is created
+- Audit trail preserves status transitions — verifies correct `from_status` and `to_status` values
+- Database enforces risk score range — verifies CHECK constraint rejects scores > 100
+- Item model uses enum for status — verifies enum casting works
 
 **Unit tests (`tests/Unit/ModerationHeuristicTest.php`)** — 1 test:
-- High-risk content scores ≥ 70 and suggests reject — verifies the rule engine produces correct output across multiple rules firing together
+- Suspicious content increases score, adds flags, and suggests rejection — verifies the rule engine produces correct output across multiple rules firing together
+
+**Total: 15 tests, 57 assertions**
 
 ### What was not tested and why
 - Frontend component behavior — backend tests provide the most value for this assignment
+- Concurrent review attempts (testing pessimistic locking) — would require parallel test execution, out of scope
 - Every validation edge case — diminishing returns after the core cases are covered
 - Performance / load testing — not relevant at this stage
+- Log output verification — logs are for humans/monitoring, not part of the API contract

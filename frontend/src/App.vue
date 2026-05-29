@@ -17,6 +17,7 @@
  */
 import { ref, reactive, onMounted } from 'vue'
 import { fetchItems, createItem, reviewItem } from './services/api.js'
+import { formatErrorForDisplay, parseApiError } from './services/apiError.js'
 import QueueFilters from './components/QueueFilters.vue'
 import ItemList from './components/ItemList.vue'
 import ItemForm from './components/ItemForm.vue'
@@ -57,7 +58,7 @@ async function loadItems() {
     items.value = res.data.data
     Object.assign(pagination, res.data.meta)
   } catch (err) {
-    error.value = extractErrorMessage(err, 'Failed to load items. Is the backend running?')
+    error.value = formatErrorForDisplay(err)
   } finally {
     loading.value = false
   }
@@ -91,10 +92,11 @@ async function handleCreate(data) {
     // Reload items — if we are on the pending filter the new item will appear
     await loadItems()
   } catch (err) {
-    if (err.response?.status === 422) {
-      formErrors.value = err.response.data.errors ?? {}
+    const parsed = parseApiError(err)
+    if (parsed.status === 422) {
+      formErrors.value = parsed.details ?? {}
     } else {
-      formErrors.value = { _general: [extractErrorMessage(err, 'Failed to submit item.')] }
+      formErrors.value = { _general: [parsed.message] }
     }
   } finally {
     formLoading.value = false
@@ -112,7 +114,7 @@ async function handleReview({ action, note }) {
     selectedItem.value = null
     await loadItems()
   } catch (err) {
-    modalError.value = extractErrorMessage(err, 'Failed to submit review.')
+    modalError.value = formatErrorForDisplay(err)
   } finally {
     modalLoading.value = false
   }
@@ -128,12 +130,6 @@ function openItem(item) {
 function closeModal() {
   selectedItem.value = null
   modalError.value = null
-}
-
-// ── Helpers ────────────────────────────────────────────────────────────────
-
-function extractErrorMessage(err, fallback) {
-  return err.response?.data?.message ?? err.message ?? fallback
 }
 </script>
 

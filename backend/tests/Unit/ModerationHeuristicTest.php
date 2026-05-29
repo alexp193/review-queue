@@ -2,6 +2,7 @@
 
 namespace Tests\Unit;
 
+use App\Enums\SuggestedAction;
 use App\Services\ModerationHeuristicService;
 use PHPUnit\Framework\TestCase;
 
@@ -33,6 +34,6 @@ class ModerationHeuristicTest extends TestCase
         $this->assertGreaterThanOrEqual(70, $result['risk_score']);
         $this->assertLessThanOrEqual(100, $result['risk_score']);
         $this->assertNotEmpty($result['flags']);
-        $this->assertEquals('reject', $result['suggested_action']);
+        $this->assertEquals(SuggestedAction::REJECT, $result['suggested_action']);
     }
 }
