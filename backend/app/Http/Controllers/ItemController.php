@@ -30,16 +30,14 @@ class ItemController extends Controller
      */
     public function index(Request $request): JsonResponse
     {
-        // Validate query params. sort/direction are not validated with an allowlist
-        // here — ItemService applies the allowlist and falls back to safe defaults,
-        // so unknown values are silently ignored rather than returning 422.
+        // Validate query params. per_page is capped in service, not rejected here.
         $filters = $request->validate([
             'status'    => ['nullable', 'string', 'in:pending,approved,rejected,all'],
             'search'    => ['nullable', 'string', 'max:200'],
             'sort'      => ['nullable', 'string'],
             'direction' => ['nullable', 'string'],
             'page'      => ['nullable', 'integer', 'min:1'],
-            'per_page'  => ['nullable', 'integer', 'min:1', 'max:50'],
+            'per_page'  => ['nullable', 'integer', 'min:1'],
         ]);
 
         $paginator = $this->service->list($filters);
@@ -80,7 +78,7 @@ class ItemController extends Controller
     /**
      * POST /api/items/{id}/review
      * Approve or reject a pending item.
-     * Returns 422 if the item is already reviewed (enforced in service).
+     * Returns 409 if the item is already reviewed (enforced in service).
      */
     public function review(ReviewItemRequest $request, Item $item): ItemResource
     {
@@ -88,7 +86,7 @@ class ItemController extends Controller
 
         $updated = $this->service->review(
             $item,
-            $validated['action'],
+            $request->getAction(),
             $validated['note'] ?? null,
         );
 

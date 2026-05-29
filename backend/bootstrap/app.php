@@ -1,9 +1,13 @@
 <?php
 
+use App\Enums\ApiErrorCode;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -19,4 +23,41 @@ return Application::configure(basePath: dirname(__DIR__))
         $exceptions->shouldRenderJsonWhen(
             fn (Request $request) => $request->is('api/*'),
         );
+
+        // Normalize API errors to consistent shape
+        $exceptions->render(function (ValidationException $e, Request $request) {
+            if ($request->is('api/*')) {
+                return response()->json([
+                    'error' => [
+                        'code' => ApiErrorCode::VALIDATION_ERROR->value,
+                        'message' => 'The given data was invalid.',
+                        'details' => $e->errors(),
+                    ],
+                ], 422);
+            }
+        });
+
+        $exceptions->render(function (ModelNotFoundException $e, Request $request) {
+            if ($request->is('api/*')) {
+                return response()->json([
+                    'error' => [
+                        'code' => ApiErrorCode::ITEM_NOT_FOUND->value,
+                        'message' => 'The requested resource was not found.',
+                        'details' => [],
+                    ],
+                ], 404);
+            }
+        });
+
+        $exceptions->render(function (NotFoundHttpException $e, Request $request) {
+            if ($request->is('api/*')) {
+                return response()->json([
+                    'error' => [
+                        'code' => ApiErrorCode::ITEM_NOT_FOUND->value,
+                        'message' => 'The requested resource was not found.',
+                        'details' => [],
+                    ],
+                ], 404);
+            }
+        });
     })->create();

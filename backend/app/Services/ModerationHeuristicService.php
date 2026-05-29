@@ -2,6 +2,8 @@
 
 namespace App\Services;
 
+use App\Enums\SuggestedAction;
+
 /**
  * ModerationHeuristicService
  *
@@ -15,7 +17,7 @@ namespace App\Services;
  *   [
  *     'risk_score'       => int (0–100),
  *     'flags'            => string[],
- *     'suggested_action' => 'approve' | 'review' | 'reject',
+ *     'suggested_action' => SuggestedAction,
  *   ]
  */
 class ModerationHeuristicService
@@ -29,7 +31,7 @@ class ModerationHeuristicService
      *
      * @param string $title
      * @param string $content
-     * @return array{risk_score: int, flags: string[], suggested_action: string}
+     * @return array{risk_score: int, flags: string[], suggested_action: SuggestedAction}
      */
     public function analyze(string $title, string $content): array
     {
@@ -163,16 +165,16 @@ class ModerationHeuristicService
     /**
      * Map a numeric risk score to a human-readable suggested action.
      */
-    private function suggestAction(int $score): string
+    private function suggestAction(int $score): SuggestedAction
     {
         if ($score >= self::REJECT_THRESHOLD) {
-            return 'reject';
+            return SuggestedAction::REJECT;
         }
 
         if ($score >= self::REVIEW_THRESHOLD) {
-            return 'review';
+            return SuggestedAction::REVIEW;
         }
 
-        return 'approve';
+        return SuggestedAction::APPROVE;
     }
 }
